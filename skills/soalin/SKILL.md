@@ -3,6 +3,83 @@ name: soalin
 description: "Build medical quiz banks in Soalin's exact plain-text docx format. Use this skill whenever the user wants to: (1) convert raw/messy quiz banks into clean Soalin format, (2) create quizzes from scratch from lecture slides, PDFs, or source material, (3) process last year's exam banks with student comments and fix salvageable questions, (4) generate a broken-question recovery table for image-dependent or ambiguous questions, (5) embed image references or crop markers, (6) fix images/answer options in an existing docx bank: permanent crops, image placement, rebalance answer-option patterns, or (7) create or triage short-answer/essay (\"isian\") recall questions that don't fit MCQ. Trigger on: \"soalin\", \"quiz bank\", \"soal UB\", \"soal ujian\", \"buat soal\", \"convert soal\", \"kunci jawaban\", \"penjelasan\", \"crop gambar\", \"distribusi jawaban\", \"soal isian\", \"essay\", \"jawaban singkat\", \"soal minites\", any .docx quiz file, or medical MCQ with Indonesian anatomy/physiology.\n"
 ---
 
+## WAJIB: Tanpa prompt → deteksi jenis materi dulu
+
+Berlaku bila pengguna hanya memanggil skill ini (mis. `/aka-ai-plugin:soalin`) dengan file terlampir dan tanpa instruksi teks apa pun. Dalam kasus itu jangan bertanya dulu. Bila tidak ada file dan tidak ada instruksi, barulah tanyakan apa yang ingin dibuat. Deteksi jenis materi, pilih alur di bawah, lalu kerjakan sampai file `.docx` siap.
+
+Bila pengguna menulis instruksi, instruksi itu yang dijalankan. Bagian ini hanya bawaan untuk hal yang tidak diatur instruksi (lihat "Prioritas prompt").
+
+### Langkah 1 — Periksa isi setiap file
+Buka setiap file di `/mnt/user-data/uploads` dan tentukan jenisnya dari isinya, bukan dari nama file:
+- **MATERI**: slide, PDF, atau dokumen berisi penjelasan konsep (paragraf, definisi, tabel, diagram, poin materi). Tidak ada daftar soal dengan pilihan jawaban.
+- **SOAL-MCQ**: soal bernomor dengan opsi A–E (atau A–D). Format boleh berantakan: nomor loncat, opsi menempel dalam satu baris, komentar mahasiswa, tanda `[PERLU VERIFIKASI]`, kunci tidak jelas.
+- **SOAL-BS**: pernyataan yang hanya bisa dijawab Benar atau Salah. Sering berupa tangkapan layar Google Form dengan pilihan "Benar" dan "Salah".
+- Satu file yang memuat soal dan materi sekaligus dihitung sebagai keduanya.
+
+Untuk PDF, indeks halaman dengan `pdf_index.py`, lalu lihat halaman yang relevan. Untuk tangkapan layar, baca setiap gambar sampai habis, termasuk soal yang terpotong di bagian bawah.
+
+### Langkah 2 — Pilih alur sesuai jenis materi
+
+| Yang diberikan | Alur |
+|---|---|
+| 1. Hanya MATERI | Buat soal from scratch (MODE B, lihat "Alur 2" di UPDATE, dan baca `references/create-rules.md`). Soal MCQ A–E dengan penjelasan per opsi. Sumber menunjuk halaman materi yang menjelaskan jawaban. Cakup seluruh bagian materi lewat cov.json. |
+| 2. Hanya SOAL-MCQ | Rapikan ke format Soalin (MODE A, baca `references/triage-rules.md`). Pertahankan nomor dan isi asli. Tulis penjelasan per opsi yang belum ada. Sumber: referensi yang sudah ada di soal. Bila tidak ada, `Sumber: rekapan lama`. |
+| 3. Hanya SOAL-BS | Rapikan ke format benar-salah (lihat "Format soal benar-salah"). Opsi hanya A Benar dan B Salah, jawaban benar di-highlight, penjelasan lengkap di Gambar Penjelasan, tanpa penjelasan per opsi. |
+| 4. SOAL + MATERI, atau satu file berisi keduanya | Rapikan soal sesuai jenisnya (MCQ atau benar-salah). Petakan halaman materi ke baris `Sumber:` setiap soal lewat "Alur 1" di UPDATE. |
+
+Satu bank boleh berisi campuran MCQ dan benar-salah. Setiap soal mengikuti formatnya sendiri.
+
+Untuk soal yang tidak punya halaman materi (alur 2 dan 3), isi cov.json dengan `"hal": ""` agar pemeriksaan halaman dilewati. Soal tetap harus tercantum di daftar `"soal"`.
+
+### Prioritas prompt
+Instruksi pengguna selalu didahulukan. Contoh:
+- Pengguna mengirim DOCX soal dan PDF materi dengan prompt "Buat soal yang mirip dengan soal yang saya berikan, gunakan materi kuliah ini". Maka JANGAN memetakan halaman materi ke soal di DOCX. Buat soal baru dari materi (alur 1), tiru gaya dan tingkat kesulitan soal DOCX, lalu petakan halaman materi ke soal baru itu. Soal DOCX hanya contoh gaya.
+- Pengguna mengirim PDF materi dengan prompt "buat 10 soal". Maka buat 10 soal, bukan jumlah bawaan.
+
+### Langkah 3 — Kerjakan dalam satu proses
+Kerjakan seluruh bank dalam satu proses sampai file siap. Jangan dibatch dan jangan bertanya "lanjut?" di antara batch. Hasil akhir yang disampaikan ke pengguna: jenis materi yang terdeteksi, alur yang dipakai, jumlah soal per jenis, dan hasil preflight.
+
+### Aturan penjelasan (berlaku untuk semua soal MCQ)
+- Semua opsi wajib punya penjelasan individual di `{...}`. Tidak ada opsi yang dibiarkan tanpa penjelasan.
+- Opsi yang benar: jelaskan kenapa benar, yaitu mekanisme, kriteria, atau nilai ambang yang berlaku.
+- Opsi yang salah: jelaskan kapan atau dalam kondisi apa opsi itu benar, lalu mengapa pada soal ini tidak tepat.
+- DILARANG memakai penjelasan tautologi seperti "jawaban ini salah karena memang salah", "karena memang benar", atau "jawaban ini benar". Penjelasan seperti itu tidak menjelaskan apa-apa.
+- Hanya jika opsi sama sekali tidak berhubungan dengan pertanyaan, tulis `{tidak sesuai}` saja.
+- Penjelasan tidak menyebut huruf opsi lain.
+- Soal benar-salah dikecualikan dari aturan ini, lihat "Format soal benar-salah".
+
+## WAJIB: Alur kerja sebelum menyerahkan bank
+
+Berlaku setiap kali membuat, memperbaiki, atau menyerahkan bank soal. Urutan tidak boleh dilompati.
+
+0. **Baca log pelanggaran dulu.** Buka `references/pelanggaran.md`. Setiap aturan yang tercatat di sana adalah larangan aktif untuk sesi ini.
+1. **Baca seluruh bagian sumber sebelum menulis soal.** Indeks semua halaman dengan `pdf_index.py index`, lalu render dan lihat setiap halaman yang memuat materi soal. Jangan menulis satu soal pun dari bagian yang belum dibaca.
+2. **Petakan cakupan ke `cov.json`.** Tiap bagian sumber (topik atau rentang halaman) jadi satu entri: `{"bagian": [{"id": "stroke-iskemik", "hal": "12-14", "soal": [1, 4, 7]}]}`. Bagian yang belum punya soal harus dibuatkan soal, atau dihapus dari daftar dengan alasan yang disebut ke pengguna.
+3. **Cek kebocoran gambar sebelum menanam.** Gambar dari file unggahan: `docx_images.py dump` atau `crop_images.py extract`, lalu `view` tiap gambar dan cek apakah ia membocorkan jawaban (aturan "Gambar & Opsi" nomor 2). Gambar yang bocor di-trim dulu. Baru setelah lolos, builder menanamnya (lihat WAJIB: Soal bergambar bila diminta).
+4. **Tulis soal, lalu build docx** (`build_soalin_docx.py`).
+5. **Jalankan preflight sebelum serah:**
+   `python scripts/preflight.py --docx bank.docx --cov cov.json --catat /home/claude/pelanggaran.md`
+   Exit code 1 berarti BELUM boleh diserahkan. Perbaiki setiap masalah yang disebut, lalu jalankan ulang sampai exit code 0.
+6. **Serah hanya setelah preflight lolos.** Panggil `present_files` dan laporkan ringkas hasil preflight (jumlah soal, distribusi kunci, cakupan).
+
+**Pengecualian aturan gambar.** Aturan lama "gambar tidak pernah ditanam" tidak berlaku bila pengguna meminta soal bergambar. Aturannya ada di bagian **WAJIB: Soal bergambar bila diminta** di bawah.
+
+**Pelanggaran dicatat, tidak dilupakan.** Setiap kali aturan skill ini dilanggar (preflight gagal pada aturan yang sama, atau pengguna mengoreksi sesuatu), tambahkan satu baris ke `references/pelanggaran.md` atau ke log yang dipakai `--catat`. Bila tool memori tersedia, simpan juga aturan itu ke memori agar bertahan lintas sesi. Pelanggaran yang sudah tercatat tidak boleh diulang.
+
+## WAJIB: Soal bergambar bila diminta
+
+Berlaku bila pengguna meminta soal bergambar (mis. "buat soal gambar", "soal bergambar nomor 2 dan 5", "pakai gambar dari slide ini") atau mengirim slide, PDF, atau foto yang harus dijadikan gambar soal. Gambar TIDAK boleh hanya dicatat di `---CATATAN GAMBAR---` di akhir file. Itu hanya untuk gambar yang memang belum ada filenya.
+
+1. **Gambar tertanam di posisi yang benar.** Setiap soal yang diminta bergambar punya gambar di paragrafnya sendiri, rata tengah, di bawah teks soal dan di atas opsi A. Gambar penjelasan diletakkan setelah `Gambar Penjelasan:` dan sebelum `Sumber:`.
+2. **Ambil gambar dari file unggahan.** Cari halaman atau slide dengan `crop_images.py list --source FILE`, lalu ekstrak dengan `crop_images.py extract --source FILE --slide N` (atau `--page N`), tambahkan `--crop L T R B` bila perlu. Simpan ke folder `images/` dengan nama yang dibaca builder, dengan N = nomor soal di bank:
+   - `qN_gambar.png` untuk gambar soal pertama, `qN_gambar_2.png` untuk berikutnya
+   - `qN_penjelasan.png` untuk gambar penjelasan, `qN_penjelasan_2.png` untuk berikutnya
+3. **Cek kebocoran sebelum build.** Terapkan aturan "Gambar & Opsi" nomor 2. Gambar yang membocorkan jawaban di-trim dulu.
+4. **Build dengan gambar:** `python scripts/build_soalin_docx.py --questions q.json --out bank.docx --images-dir images`. Builder menanam setiap file yang ada di posisi slotnya. Baris "file gambar belum ada" di output berarti ada gambar yang belum berhasil diambil.
+5. **Jangan serahkan placeholder untuk gambar yang diminta.** Bila gambar sebuah soal tidak ada di file sumber, tanyakan ke pengguna apakah ia bisa mengunggah slide atau gambarnya. Jangan diam-diam mengganti soal itu dengan soal tanpa gambar. Soal yang tetap tanpa gambar setelah ditanyakan ditandai sebagai broken dengan catatan dan disebut di balasan.
+6. **Daftarkan permintaan di `cov.json`.** Tambahkan `"gambar_wajib": [nomor soal bergambar]`. Preflight memeriksa dua hal: setiap nomor tersebut punya gambar tertanam (aturan I), dan tidak ada placeholder `[GAMBAR` yang tersisa (aturan F).
+7. **Placeholder hanya untuk gambar yang pengguna pasang sendiri.** Bila pengguna memang akan memasang gambar sendiri, placeholder boleh tetap ada dengan `--izinkan-placeholder` pada preflight, dan hal itu disebut di balasan.
+
 # Soalin
 
 Builds quiz content in **Soalin's plain-text `.docx` format** — the format the Soalin
@@ -29,13 +106,15 @@ Skill ini sekarang bisa membuat `Sumber:` langsung dari PDF materi. Ada dua alur
 
 ### Aturan tambahan (berlaku untuk semua alur)
 - Nomor soal: pertahankan nomor asli (`no`) bila pengguna minta urutan sama. Gunakan `--renumber` hanya bila diminta.
-- Penjelasan per opsi WAJIB (`{...}` di setiap opsi). Build akan gagal bila kosong.
-- `Gambar Penjelasan:` dan slot gambar: gambar TIDAK pernah ditanam. Soal bergambar: `gambar_soal` (slot di bawah teks soal, di atas A). Gambar penjelasan: `gambar_penjelasan_slot` (setelah `Gambar Penjelasan:`, sebelum `Sumber:`). Pengguna memasukkan gambarnya sendiri.
+- Penjelasan per opsi WAJIB (`{...}` di setiap opsi MCQ). Build akan gagal bila kosong. Soal benar-salah dikecualikan, lihat "Format soal benar-salah".
+- `Gambar Penjelasan:` dan slot gambar: secara default gambar TIDAK ditanam; slot tetap `[GAMBAR: ...]`. Soal bergambar: `gambar_soal` (slot di bawah teks soal, di atas A). Gambar penjelasan: `gambar_penjelasan_slot` (setelah `Gambar Penjelasan:`, sebelum `Sumber:`). Pengecualian: bila pengguna mengunggah file gambar dan meminta gambar ditanam, lihat bagian WAJIB di atas.
 - Bagian 2 hanya untuk soal rusak (`broken: true` atau kunci tidak ada). Jangan memindahkan soal yang sudah valid ke Bagian 2.
 - Jangan memakai nama sumber lama seperti "1J All in one". Sumber harus memakai nama file PDF yang diberikan pengguna.
 - Pengetahuan di luar PDF tetap boleh dipakai, tapi harus ditandai di penjelasan atau di sumber (`dari pengetahuan umum`).
 
 ## First: Detect Input Mode
+
+Bila tidak ada prompt, jalankan "WAJIB: Tanpa prompt" di atas dulu. Tabel ini dipakai setelah jenis materi diketahui.
 
 Read the user's input and classify immediately — do not ask unless truly ambiguous:
 
@@ -75,16 +154,34 @@ Setiap baris di atas = satu paragraf Word. Tanpa baris kosong tambahan di antara
 Opsi yang benar: **seluruh baris opsi itu di-highlight kuning** (Word: Highlight → Yellow). Di python-docx: `run.font.highlight_color = WD_COLOR_INDEX.YELLOW` untuk tiap run di paragraf opsi. Jangan tulis baris `Kunci:` (format lama). Istilah "Kunci" di bawah berarti opsi yang di-highlight.
 
 **Rules:**
-- **Penjelasan per opsi WAJIB.** Setiap opsi A–E diakhiri `{...}` berisi alasan opsi itu benar atau salah. Tulis dalam satu baris (satu paragraf). Jangan menyebut huruf opsi lain di dalam kurung (tulis alasannya langsung, mis. `{Bukan penyebab klasik, hanya efek samping.}`). Penjelasan opsi yang kosong tidak ditampilkan di app, tetapi tetap tulis untuk semua opsi.
+- **Penjelasan per opsi WAJIB.** Setiap opsi A–E diakhiri `{...}` berisi alasan opsi itu benar atau salah. Isi penjelasan diatur di "Aturan penjelasan" di atas; soal benar-salah dikecualikan. Tulis dalam satu baris (satu paragraf). Jangan menyebut huruf opsi lain di dalam kurung (tulis alasannya langsung, mis. `{Bukan penyebab klasik, hanya efek samping.}`). Penjelasan opsi yang kosong tidak ditampilkan di app, tetapi tetap tulis untuk semua opsi.
 - **Jawaban benar WAJIB di-highlight kuning** pada seluruh baris opsinya — tepat satu opsi per soal. Tanpa highlight → broken table.
 - **`Gambar Penjelasan:` opsional.** Dipakai untuk pembahasan umum berbentuk teks, gambar, atau keduanya. Kalau tidak ada isinya, baris ini boleh dihilangkan.
 - Jangan tulis lagi `Penjelasan: …` satu blok (format lama). Parser masih membacanya hanya untuk file lama.
 - `Sumber:` line is REQUIRED (standing rule) — its own paragraph after `Gambar Penjelasan:` (atau setelah opsi E bila `Gambar Penjelasan:` dihilangkan). Format `Sumber: Binder2 hal. 614-616 (K13)`. `Sumber:` points to the slide/page that EXPLAINS THE ANSWER (the pages that justify the Kunci and the per-option penjelasan: definition, criteria, table, dose, mechanism), NOT the page the vignette or image was taken from. Image-origin pages go only in the CATATAN GAMBAR list. Use the binder2-blok2h skill to find and read the explaining pages; for other source files use their own page/slide number. Only omit when the source truly has no page numbers (e.g. pasted text); then write `Sumber: {nama materi}`. Knowledge not in the source is still flagged inside the penjelasan.
-- Options always A through E (5 options). If fewer → broken table.
+- Options always A through E (5 options) untuk MCQ. If fewer → broken table, kecuali soal benar-salah yang memang hanya dua opsi (lihat "Format soal benar-salah").
 - MODE A/triage: keep any existing source reference; if the question has none and the page is unknown, write `Sumber: rekapan lama`.
 - No bold, no markdown, no extra formatting — pure plain text.
 - Numbering is sequential from 1 for the whole file.
 - Bila file di `references/` masih menulis `Penjelasan:` sebagai satu blok, anggap itu penjelasan per opsi (tulis di `{...}` tiap opsi) ditambah `Gambar Penjelasan:` untuk ringkasan umum.
+
+### Format soal benar-salah (pengecualian)
+Berlaku untuk soal yang hanya punya dua pilihan, Benar dan Salah.
+
+```
+{N}. {Pernyataan}
+A. Benar
+B. Salah
+Gambar Penjelasan: {penjelasan lengkap, lihat aturan di bawah}
+Sumber: {materi} hal. {N} | rekapan lama | {nama file} (dari pengetahuan umum)
+```
+
+- Opsi hanya `A. Benar` dan `B. Salah`. Tidak ada `{...}` di baris opsi, dan penjelasan individual tidak ditulis.
+- Jawaban benar di-highlight kuning pada baris opsinya. Tepat satu opsi yang di-highlight.
+- `Gambar Penjelasan:` wajib dan harus lengkap. Ia satu-satunya tempat penjelasan, jadi harus memuat: mengapa pernyataan itu benar atau salah, konsep kuncinya, nilai ambang atau kriteria yang menentukan, dan bila relevan mengapa versi sebaliknya tidak tepat. Minimal beberapa kalimat, bukan satu frasa.
+- `Sumber:` tetap wajib. Pakai halaman materi bila ada. Bila tidak ada, tulis `rekapan lama`, lalu tambahkan `(dari pengetahuan umum)` bila penjelasannya bukan dari materi.
+- Soal benar-salah tidak dianggap rusak hanya karena dua opsi. Ia masuk Bagian 1 bersama MCQ.
+- Build: `"tipe": "benar_salah"`, `"kunci": "Benar"` atau `"Salah"` (atau `"A"`/`"B"`), dan `"gambar_penjelasan"` wajib. Opsi dibuat otomatis oleh `build_soalin_docx.py`.
 
 ### Image-dependent questions (questions referring to a figure/diagram)
 
@@ -126,7 +223,7 @@ Before filing here, check MODE C below — if the answer is known but no honest 
 exists, it's isian, not broken.
 Broken conditions (ANY one):
 - `[PERLU VERIFIKASI KUNCI JAWABAN MANUAL]` flag present AND image unavailable
-- Options are incomplete (less than 5 or truncated)
+- Options are incomplete (MCQ kurang dari 5 atau terpotong; soal benar-salah dengan dua opsi bukan broken)
 - Question depends entirely on an image AND no Kunci exists
 - Calculation soal with no valid matching answer option
 
@@ -271,7 +368,7 @@ Semua perintah `--output` menulis file baru; jangan menimpa file asli pengguna.
 
 - Do NOT restate the source material back verbatim before converting — just output the Soalin format.
 - Do NOT explain what you're doing for each question — just output them.
-- For large banks (>30 questions): process in batches of 30, write batch to the docx (see below), ask "lanjut?" before next.
+- Kerjakan seluruh bank dalam satu proses. Jangan dibatch dan jangan tanya "lanjut?" (lihat Langkah 3 di atas).
 - For broken table: list broken questions AFTER all valid output, not inline.
 - Image slots: emit `[GAMBAR: ...]` inline — don't pause to describe each one separately.
 
@@ -286,7 +383,7 @@ Final output ini WAJIB berupa file `.docx` — bukan `.md`, bukan ditempel sebag
 - Struktur isi (urutan di dalam docx, tetap sama seperti sebelumnya, sekarang dengan Bagian 3):
 
 ```
-{valid MCQ questions in Soalin format, renumbered from 1}                — Bagian 1, plain paragraphs
+{valid MCQ dan soal benar-salah dalam format Soalin, renumbered from 1}                — Bagian 1, plain paragraphs
 
 [Heading: "Bagian 2"]                                                    — only if any broken questions exist
 {broken table — real Table, 3 cols: No | Soal Asli | Gambar Penjelasan}
@@ -311,3 +408,5 @@ Final output ini WAJIB berupa file `.docx` — bukan `.md`, bukan ditempel sebag
 - `scripts/crop_images.py` — Image pipeline: `list` slides, `extract` crops, `embed` into docx. Run `--help` for full usage — do NOT load this file into context, just run it.
 - `scripts/docx_images.py` — Crop permanen (`bake`, `sync-pdf`), audit/perbaikan penempatan (`check`), `dump`, `trim`, `replace`. Run `--help`; do NOT load into context.
 - `scripts/audit_options.py` — `audit` distribusi kunci & pola opsi, `shuffle` seimbangkan huruf kunci. Run `--help`; do NOT load into context.
+- `scripts/preflight.py` — gerbang wajib sebelum serah: struktur A–E, satu kunci, Sumber, distribusi, kunci terpanjang, placeholder gambar, cakupan `cov.json`, Bagian 2/3. Exit 1 = gagal. Run `--help`; do NOT load into context.
+- `references/pelanggaran.md` — log pelanggaran aturan skill. Baca di awal setiap tugas.

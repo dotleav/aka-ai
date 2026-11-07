@@ -20,7 +20,7 @@ claude --plugin-dir /path/ke/aka-ai-plugin
 | Skill | Fungsi |
 |---|---|
 | `aka-help-me` | Menjelaskan skill-skill di plugin ini saat pengguna bingung/minta bantuan memilih. |
-| `soalin` | Membuat & memperbaiki bank soal kuis medis format docx (termasuk soal isian/essay). |
+| `soalin` | Membuat & memperbaiki bank soal kuis medis format docx (termasuk soal isian/essay dan benar-salah). Tanpa prompt, otomatis mendeteksi jenis materi (materi kuliah, soal berantakan, soal benar-salah, atau soal + materi) lalu memilih alur yang sesuai. |
 | `softfiler` | Mengubah PDF/foto materi kuliah jadi satu file markdown yang setia ke sumber. |
 | `tabel-cr` | Membuat tabel kasus (CR) untuk OSCE/CBT — satu kasus per baris, docx. |
 | `transkrip` | Merapikan transkrip kuliah mentah jadi ringkasan + transkrip literal. |
