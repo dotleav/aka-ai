@@ -86,24 +86,29 @@ def ada_highlight(p):
     return any(r.font.highlight_color == WD_COLOR_INDEX.YELLOW for r in p.runs)
 
 
+RE_SUMBER_ITEM = re.compile(r"^[^;()]+\(\s*\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*\s*\)$")
+
 def halaman_dari_sumber(teks):
-    """'Binder2 hal. 614-616 (K13)' -> {614, 615, 616}"""
+    """'Materi 1 (1, 2, 3) ; Materi 2 (4-6)' atau format lama 'hal. 614-616' -> set halaman"""
     hal = set()
-    m = RE_HAL.search(teks)
-    if not m:
-        return hal
-    for bagian in re.split(r"[,\s]+", m.group(1).strip()):
-        if not bagian:
-            continue
-        rng = re.split(r"[-–]", bagian)
-        try:
-            if len(rng) == 2 and rng[0] and rng[1]:
-                a, b = int(rng[0]), int(rng[1])
-                hal.update(range(min(a, b), max(a, b) + 1))
-            elif rng[0]:
-                hal.add(int(rng[0]))
-        except ValueError:
-            pass
+    raw_groups = re.findall(r"\(([^)]+)\)", teks)
+    if not raw_groups:
+        m = RE_HAL.search(teks)
+        if m:
+            raw_groups = [m.group(1)]
+    for grp in raw_groups:
+        for bagian in re.split(r"[,\s]+", grp.strip()):
+            if not bagian:
+                continue
+            rng = re.split(r"[-–]", bagian)
+            try:
+                if len(rng) == 2 and rng[0] and rng[1]:
+                    a, b = int(rng[0]), int(rng[1])
+                    hal.update(range(min(a, b), max(a, b) + 1))
+                elif rng[0]:
+                    hal.add(int(rng[0]))
+            except ValueError:
+                pass
     return hal
 
 
@@ -207,11 +212,16 @@ def cek_soal(soal, g):
             if len(q["hl"]) != 1:
                 g.tambah("B satu kunci", f"soal {n}: {len(q['hl'])} opsi ter-highlight (harus tepat 1)")
         if not q["sumber"]:
-            g.tambah("C sumber", f"soal {n}: baris 'Sumber:' hilang atau kosong")
+            gp = str(q.get("gambar_penjelasan", "") or "").strip()
+            if not gp:
+                g.tambah("C sumber", f"soal {n}: baris 'Sumber:' kosong dan 'Gambar Penjelasan:' tidak memuat catatan")
         else:
             for nama in NAMA_LAMA_TERLARANG:
                 if nama.lower() in q["sumber"].lower():
                     g.tambah("C sumber", f"soal {n}: memakai nama sumber lama '{nama}'")
+            items = [x.strip() for x in q["sumber"].split(";")]
+            if not all(RE_SUMBER_ITEM.match(x) for x in items):
+                g.tambah("C sumber", f"soal {n}: format Sumber harus 'Nama PDF (1, 2, 3) ; Nama 2 (4, 5)' tanpa teks tambahan")
 
 
 def cek_gambar_wajib(soal, wajib, g):

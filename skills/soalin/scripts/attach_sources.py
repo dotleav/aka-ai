@@ -78,12 +78,29 @@ def cmd_apply(a):
         bad = [p for p in pg if not (1 <= p <= len(pages))]
         if bad:
             sys.exit(f"No {q['no']}: halaman {bad} tidak ada di PDF ({len(pages)} halaman)")
-        note = c.get("note", "")
-        if pg:
-            ps = ", ".join(str(p) for p in pg)
-            q["sumber"] = f"{base} hal. {ps}" + (f" ({note})" if note else "")
+        note = str(c.get("note", "")).strip()
+        stem_name = re.sub(r"\.pdf$", "", base, flags=re.I).strip()
+        # Format ketat: "Nama PDF (1, 2, 3)" atau multi-file via c["sources"] = [{"name": "...", "pages": [1,2]}]
+        sources = c.get("sources")
+        parts = []
+        if isinstance(sources, list) and sources:
+            for src in sources:
+                sname = re.sub(r"\.pdf$", "", str(src.get("name", "")), flags=re.I).strip()
+                spgs = [str(p) for p in (src.get("pages") or [])]
+                if sname and spgs:
+                    parts.append(f"{sname} ({', '.join(spgs)})")
+        elif pg:
+            parts.append(f"{stem_name} ({', '.join(str(p) for p in pg)})")
+        if parts:
+            q["sumber"] = " ; ".join(parts)
+            if note:
+                cur_gp = str(q.get("gambar_penjelasan", "")).strip()
+                q["gambar_penjelasan"] = f"{cur_gp} {note}".strip() if cur_gp else note
         else:
-            q["sumber"] = f"{base} tidak ditemukan di slide; dijawab dari pengetahuan umum"
+            q["sumber"] = ""
+            miss = note or "Tidak ditemukan di materi; dijawab berdasarkan pengetahuan umum."
+            cur_gp = str(q.get("gambar_penjelasan", "")).strip()
+            q["gambar_penjelasan"] = f"{cur_gp} {miss}".strip() if cur_gp else miss
     json.dump(qs, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"sumber diterapkan -> {a.out}")
 
